@@ -35,6 +35,10 @@ def main():
     ap.add_argument("--landline-only", action="store_true", help="Drop rows whose line type isn't landline")
     a = ap.parse_args()
 
+    need = ["APOLLO_API_KEY"] + ([] if a.dry_run else ["MAPS_API_URL"])
+    missing = [k for k in need if not os.environ.get(k)]
+    if missing:
+        sys.exit("Missing settings: " + ", ".join(missing) + " (add them under Settings)")
     preset = yaml.safe_load(open(a.presets_file))[a.preset]
     ex_doms, ex_nums = load_exclusions(a.exclude)
     os.makedirs("out", exist_ok=True)
@@ -47,6 +51,8 @@ def main():
         w.writeheader()
         for co in apollo.search(preset, a.max_pages):
             scanned += 1
+            if scanned % 25 == 0:
+                print(f"... scanned {scanned}, kept {kept}", flush=True)
             if not co["domain"] or co["domain"] in seen_doms:
                 continue
             seen_doms.add(co["domain"])
@@ -69,6 +75,7 @@ def main():
             w.writerow({**co, **hit, "phone": num, "line_type": lt, "match": "domain"})
             kept += 1
             f.flush()
+            print(f"+ {co['name']}  {num}  {lt}", flush=True)
     print(f"scanned {scanned} companies, wrote {kept} rows -> {out_path}")
 
 

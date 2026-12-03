@@ -13,7 +13,27 @@ Builds landline call lists by combining **Apollo company search** (who to call) 
 
 Output: `out/<preset>.csv`.
 
-## Setup
+## Install the Mac app
+
+```bash
+REPO_URL=https://github.com/OWNER/landline-list-builder.git bash install.sh
+```
+
+This clones the repo into `~/Library/Application Support/LandlineListBuilder`, creates a Python
+environment, and adds **Landline List Builder** to /Applications. Opening it starts a local page at
+http://127.0.0.1:8765 with Settings, Build, Lists (CSV downloads) and **Check for updates**
+(runs `git pull` + reinstalls requirements, then restarts).
+
+## Twilio line-type check
+
+1. Create a Twilio account at twilio.com and add a payment method (trial credit works for testing).
+2. Copy the **Account SID** and **Auth Token** from the Console home page.
+3. Paste both into the app's Settings.
+4. Tick **Landlines only** when building. Each kept phone gets one Lookup v2 `line_type_intelligence`
+   request (check Twilio's pricing page for the current per-lookup price).
+   Only numbers that pass the Apollo/Maps domain match are looked up, so you pay for nothing else.
+
+## Setup (command line)
 
 ```bash
 pip install -r requirements.txt

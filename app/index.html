@@ -1,0 +1,68 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Landline List Builder</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--fg:#1d1d1b;--mut:#6b6b66;--acc:#2f6f4f;--bd:#e2e2dc}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#20201e;--fg:#ececea;--mut:#9a9a94;--acc:#5fb98a;--bd:#33332f}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px -apple-system,system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px}
+h1{font-size:22px;margin:0 0 4px} .mut{color:var(--mut);font-size:13px}
+section{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-top:16px}
+h2{font-size:15px;margin:0 0 12px}
+label{display:block;margin:8px 0 4px;font-size:13px;color:var(--mut)}
+input,select{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg)}
+input[type=checkbox]{width:auto} .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:160px}
+button{margin-top:12px;padding:8px 14px;border:0;border-radius:6px;background:var(--acc);color:#fff;font-weight:600;cursor:pointer}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}
+pre{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:10px;max-height:280px;overflow:auto;font-size:12px;white-space:pre-wrap}
+ul{padding-left:18px} a{color:var(--acc)}
+</style></head><body><main>
+<h1>Landline List Builder</h1>
+<div class="mut">Apollo search → Maps phone → domain match → line type → dedupe · <span id="ver"></span></div>
+
+<section><h2>Build a list</h2>
+<form id="run">
+<div class="row"><div><label>Preset</label><select name="preset" id="preset"></select></div>
+<div><label>Apollo pages per keyword (100/page)</label><input name="max_pages" type="number" value="1" min="1"></div></div>
+<label>Salesforce export to exclude (optional CSV)</label><input type="file" name="exclude" accept=".csv">
+<label><input type="checkbox" name="landline_only" value="1"> Landlines only (needs Twilio keys)</label>
+<label><input type="checkbox" name="dry_run" value="1"> Dry run (Apollo only, no Maps calls)</label>
+<button>Start</button> <button type="button" class="sec" onclick="post('/api/stop')">Stop</button>
+</form>
+<pre id="log">No run yet.</pre></section>
+
+<section><h2>Lists</h2><ul id="files"></ul></section>
+
+<section><h2>Settings</h2><div class="mut">Saved locally in .env. Leave a field blank to keep its current value.</div>
+<form id="settings">
+<label>Apollo API key <span id="s_APOLLO_API_KEY"></span></label><input name="APOLLO_API_KEY" type="password">
+<label>Maps extractor URL</label><input name="MAPS_API_URL" id="maps_url">
+<label>Maps extractor API key <span id="s_MAPS_API_KEY"></span></label><input name="MAPS_API_KEY" type="password">
+<div class="row"><div><label>Twilio SID <span id="s_TWILIO_ACCOUNT_SID"></span></label><input name="TWILIO_ACCOUNT_SID"></div>
+<div><label>Twilio auth token <span id="s_TWILIO_AUTH_TOKEN"></span></label><input name="TWILIO_AUTH_TOKEN" type="password"></div></div>
+<button>Save</button></form></section>
+
+<section><h2>App</h2>
+<button onclick="update()">Check for updates</button> <button class="sec" onclick="post('/api/quit').then(()=>document.body.innerHTML='<main>Closed. Reopen from Applications.</main>')">Quit</button>
+<pre id="upd" hidden></pre></section>
+</main><script>
+const $=id=>document.getElementById(id);
+const post=(u,b)=>fetch(u,{method:'POST',...b}).then(r=>r.json());
+let loaded=false;
+async function refresh(){
+  const s=await (await fetch('/api/state')).json();
+  $('ver').textContent='version '+s.version;
+  if(!loaded){$('preset').innerHTML=s.presets.map(p=>`<option>${p}</option>`).join('');$('maps_url').value=s.maps_url;loaded=true}
+  for(const k in s.settings){const e=$('s_'+k); if(e) e.textContent=s.settings[k]?'✓ saved':''}
+  $('files').innerHTML=s.files.map(f=>`<li><a href="/download/${encodeURIComponent(f)}">${f}</a></li>`).join('')||'<li class="mut">None yet</li>';
+  if(s.log.length){const l=$('log');l.textContent=(s.running?'Running…\n':'')+s.log.join('\n');l.scrollTop=l.scrollHeight}
+}
+$('run').onsubmit=async e=>{e.preventDefault();const r=await post('/api/run',{body:new FormData(e.target)});if(r.error)alert(r.error);refresh()};
+$('settings').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));
+  await post('/api/settings',{headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+  e.target.querySelectorAll('input[type=password]').forEach(i=>i.value='');refresh()};
+async function update(){const u=$('upd');u.hidden=false;u.textContent='Updating…';
+  const r=await post('/api/update');u.textContent=r.output+(r.ok?'\nRestarting…':'\nUpdate failed.');
+  if(r.ok)setTimeout(()=>location.reload(),4000)}
+refresh();setInterval(refresh,2000);
+</script></body></html>
