@@ -10,9 +10,11 @@ Steps:
 import argparse, csv, os, sys
 import yaml
 from dotenv import load_dotenv
-from . import apollo, maps, phones
+from . import apollo, maps, phones, contacts
 
 FIELDS = ["name", "domain", "city", "state", "employees", "industry", "phone", "line_type",
+          "contact_tier", "contact_first_name", "contact_last_name", "contact_title",
+          "contact_email", "email_status", "email_check",
           "maps_name", "address", "category", "found_by", "search_keyword", "apollo_id"]
 
 
@@ -49,6 +51,8 @@ def main():
     ap.add_argument("--landline-only", action="store_true")
     ap.add_argument("--target", type=int, default=0, help="Stop once this many good leads are written (0 = no limit)")
     ap.add_argument("--gap-limit", type=int, default=0, help="Max gap-fill lookups (0 = no limit)")
+    ap.add_argument("--contacts", action="store_true", help="Step 5: find one contact per lead (Apollo people search, free)")
+    ap.add_argument("--emails", action="store_true", help="Step 5: also get work emails (1 Apollo credit each)")
     ap.add_argument("--include-voip", action="store_true", help="With --landline-only, also keep fixed/non-fixed VoIP")
     a = ap.parse_args()
 
@@ -102,6 +106,7 @@ def main():
     mf = open(f"out/{a.preset}_matched.csv", "w", newline="")
     mw = csv.DictWriter(mf, fieldnames=FIELDS, extrasaction="ignore"); mw.writeheader()
     matched = {}
+    good = []
     st = {"kept": 0, "seen": set(ex_nums), "counts": {}, "twilio_ok": True}
     keep_types = {"landline", "unchecked"} | ({"fixedVoip", "nonFixedVoip"} if a.include_voip else set())
 
@@ -130,7 +135,9 @@ def main():
         st["counts"][lt or "unchecked"] = st["counts"].get(lt or "unchecked", 0) + 1
         if a.landline_only and lt not in keep_types:
             return True
-        w.writerow({**companies[d], **matched[d], "phone": num, "line_type": lt}); f.flush()
+        row = {**companies[d], **matched[d], "phone": num, "line_type": lt}
+        good.append(row)
+        w.writerow(row); f.flush()
         st["kept"] += 1
         if a.target and st["kept"] >= a.target:
             raise Done()
@@ -194,6 +201,30 @@ def main():
 
     f.close(); af.close(); mf.close()
     log(f"Line types: {st['counts']}")
+
+    # 5. Contact person per lead
+    if a.contacts and good:
+        log(f"Step 5 Contact person for {len(good)} leads (Apollo people search, free)")
+        found, people, doms = 0, {}, {}
+        for i, row in enumerate(good, 1):
+            try:
+                c = contacts.best_contact(row["domain"])
+            except Exception as e:
+                log(f"  ! {row['name']}: {e}"); c = None
+            if c:
+                row.update(c); found += 1
+                people[c["apollo_person_id"]] = row
+                doms[c["apollo_person_id"]] = phones.root_domain(row["domain"])
+            if i % 25 == 0:
+                log(f"  {i}/{len(good)} searched, {found} contacts")
+        log(f"  {found}/{len(good)} leads have a contact on the tier list")
+        if a.emails and people:
+            log(f"  Getting work emails for {len(people)} contacts (up to {len(people)} Apollo credits)")
+            contacts.enrich_emails(people, doms, log)
+            bad = sum(1 for r in good if r.get("email_check", "").startswith("CHECK"))
+            log(f"  {sum(1 for r in good if r.get('contact_email'))} emails, {bad} flagged CHECK (domain differs from firm)")
+        with open(out_path, "w", newline="") as f2:
+            w2 = csv.DictWriter(f2, fieldnames=FIELDS, extrasaction="ignore"); w2.writeheader(); w2.writerows(good)
     log(f"Matches ({len(matched)}) -> out/{a.preset}_matched.csv")
     log(f"All Maps places ({len(seen_places)}) -> {all_path}")
     log(f"Done: {st['kept']} good leads -> {out_path}")
