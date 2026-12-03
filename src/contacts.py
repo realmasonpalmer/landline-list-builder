@@ -57,13 +57,15 @@ def _post(url, body, service):
     return store.put(service, body, r.json())
 
 
-def best_contact(domain):
-    """Highest-tier person at this domain, or None. Free (people search)."""
+def best_contact(domain, require_email=True):
+    """Highest-tier person at this domain who Apollo says has an email, or None. Free (people search)."""
     data = _post(SEARCH_URL, {"q_organization_domains_list": [domain], "person_titles": SEARCH_TITLES,
                               "page": 1, "per_page": 25}, "apollo_people")
     best = None
     for p in data.get("people") or []:
         r = rank(p.get("title"))
+        if require_email and not p.get("has_email"):
+            continue
         if r and (best is None or r < best[0]):
             best = (r, p)
     if not best:

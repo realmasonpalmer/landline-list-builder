@@ -68,7 +68,7 @@ ul{padding-left:18px} a{color:var(--acc)}
 <label><input type="checkbox" name="landline_only" value="1" checked> Landlines only (Twilio, ~1¢ per number)</label>
 <label><input type="checkbox" name="include_voip" value="1" checked> Also keep VoIP office lines (most law firms use these; they still ring a front desk)</label>
 <label><input type="checkbox" name="contacts" value="1" checked> Step 5: find one contact per lead by tier (Apollo people search, free)</label>
-<label><input type="checkbox" name="emails" value="1"> Step 5: also get their work email (1 Apollo credit each, no phones)</label>
+<label><input type="checkbox" name="emails" value="1" checked> Step 5: get their work email (1 Apollo credit, only for leads that already passed Twilio, no phones)</label>
 <label><input type="checkbox" name="dry_run" value="1"> Dry run (Apollo only, no Maps calls)</label>
 <button>Start</button> <button type="button" class="sec" onclick="post('/api/stop')">Stop</button>
 </form>

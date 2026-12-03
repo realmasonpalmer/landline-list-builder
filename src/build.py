@@ -7,7 +7,7 @@ Steps:
   4. Optional gap fill: per-company Maps lookup for Apollo companies not found in step 2
   5. Twilio line type, dedupe, write CSV
 """
-import argparse, csv, os, sys
+import argparse, csv, os, re, sys
 import yaml
 from dotenv import load_dotenv
 from . import apollo, maps, phones, contacts, states
@@ -16,6 +16,38 @@ FIELDS = ["name", "domain", "city", "state", "employees", "industry", "phone", "
           "contact_tier", "contact_first_name", "contact_last_name", "contact_title",
           "contact_email", "email_status", "email_check",
           "maps_name", "address", "category", "found_by", "search_keyword", "apollo_id"]
+
+
+SF_FIELDS = ["First Name", "Last Name", "Company", "Title", "Phone", "Email", "Website", "Street", "City",
+             "State", "Zip", "Country", "Employees", "Industry", "Lead Source", "Lead Source Detail",
+             "Status", "Description"]
+TIER_LABEL = {1: "1 Owner/Managing Partner", 2: "2 Ops/Admin", 3: "3 Sales/RevOps", 4: "4 Compliance"}
+
+
+def split_address(addr, fb_city="", fb_state=""):
+    """Maps 'street, city, ST 97201, United States' -> (street, city, ST, zip)."""
+    parts = [p.strip() for p in (addr or "").split(",") if p.strip()]
+    for i, p in enumerate(parts):
+        m = re.match(r"^([A-Z]{2})(?:\s+(\d{5})(?:-\d{4})?)?$", p)
+        if m and i >= 1:
+            return ", ".join(parts[:i - 1]), parts[i - 1], m.group(1), m.group(2) or ""
+    return addr or "", fb_city, states.abbr(fb_state) or fb_state, ""
+
+
+def write_salesforce(path, rows, preset):
+    """Lead import file whose headers match this org's Lead fields (checked against the org)."""
+    with open(path, "w", newline="") as sf:
+        sw = csv.DictWriter(sf, fieldnames=SF_FIELDS); sw.writeheader()
+        for r in rows:
+            street, city, st_, zp = split_address(r.get("address"), r.get("city", ""), r.get("state", ""))
+            sw.writerow({
+                "First Name": r.get("contact_first_name", ""), "Last Name": r.get("contact_last_name", ""),
+                "Company": r.get("name", ""), "Title": r.get("contact_title", ""), "Phone": r.get("phone", ""),
+                "Email": r.get("contact_email", ""), "Website": "https://" + r["domain"] if r.get("domain") else "",
+                "Street": street, "City": city, "State": st_, "Zip": zp, "Country": "United States",
+                "Employees": r.get("employees", ""), "Industry": preset.get("sf_industry", ""),
+                "Lead Source": "Apollo", "Lead Source Detail": "Landline List Builder",
+                "Status": "New", "Description": TIER_LABEL.get(r.get("contact_tier"), "")})
 
 
 def log(msg):
@@ -49,10 +81,10 @@ def main():
     ap.add_argument("--exclude", help="Salesforce export CSV to dedupe against")
     ap.add_argument("--dry-run", action="store_true", help="Apollo only")
     ap.add_argument("--landline-only", action="store_true")
-    ap.add_argument("--target", type=int, default=0, help="Stop once this many good leads are written (0 = no limit)")
+    ap.add_argument("--target", type=int, default=0, help="Stop once this many fully qualified leads are written (0 = no limit)")
     ap.add_argument("--gap-limit", type=int, default=0, help="Max gap-fill lookups (0 = no limit)")
-    ap.add_argument("--contacts", action="store_true", help="Step 5: find one contact per lead (Apollo people search, free)")
-    ap.add_argument("--emails", action="store_true", help="Step 5: also get work emails (1 Apollo credit each)")
+    ap.add_argument("--contacts", action="store_true", help="Require a contact with an email per lead (Apollo people search, free)")
+    ap.add_argument("--emails", action="store_true", help="Get each lead's work email (1 Apollo credit, only for leads that already passed Twilio)")
     ap.add_argument("--include-voip", action="store_true", help="With --landline-only, also keep fixed/non-fixed VoIP")
     a = ap.parse_args()
 
@@ -130,7 +162,8 @@ def main():
     mw = csv.DictWriter(mf, fieldnames=FIELDS, extrasaction="ignore"); mw.writeheader()
     matched = {}
     good = []
-    st = {"kept": 0, "seen": set(ex_nums), "counts": {}, "twilio_ok": True}
+    st = {"kept": 0, "seen": set(ex_nums), "counts": {}, "twilio_ok": True,
+          "no_contact": 0, "bad_email": 0, "credits": 0}
     keep_types = {"landline", "unchecked"} | ({"fixedVoip", "nonFixedVoip"} if a.include_voip else set())
 
     class Done(Exception):
@@ -148,6 +181,16 @@ def main():
         mw.writerow({**companies[d], **matched[d], "phone": num or place["phone"]}); mf.flush()
         if not num or num in st["seen"]:
             return True
+        # Free check first: skip firms with no reachable contact before spending anything.
+        person = None
+        if a.contacts:
+            try:
+                person = contacts.best_contact(d)
+            except Exception as e:
+                log(f"  ! contact search {companies[d]['name']}: {e}")
+            if not person:
+                st["no_contact"] += 1
+                return True
         st["seen"].add(num)
         lt = ""
         if st["twilio_ok"]:
@@ -162,9 +205,19 @@ def main():
         if a.landline_only and lt not in keep_types:
             return True
         row = {**companies[d], **matched[d], "phone": num, "line_type": lt}
+        if person:
+            row.update(person)
+            if a.emails:  # paid step, only for firms that already passed everything else
+                st["credits"] += 1
+                contacts.enrich_emails({person["apollo_person_id"]: row}, {person["apollo_person_id"]: d}, lambda m: None)
+                if not (row.get("contact_email") and row.get("contact_last_name")) or row.get("email_check") != "ok":
+                    st["bad_email"] += 1
+                    return True
         good.append(row)
         w.writerow(row); f.flush()
         st["kept"] += 1
+        if st["kept"] % 10 == 0:
+            log(f"  {st['kept']} qualified leads so far")
         if a.target and st["kept"] >= a.target:
             raise Done()
         return True
@@ -174,30 +227,39 @@ def main():
         log("Step 2/3 Maps bulk search + domain match + line check")
         cities = preset.get("maps_cities") or []
         queries = preset.get("maps_queries") or []
-        for city in cities:
-            for q in queries:
-                n = hits = 0
+        combos = [f"{q} in {city}" for city in cities for q in queries]
+        alive = set(combos)
+        # Page 1 of every search first (cheapest per lead), then page 2, and so on.
+        for page in range(1, a.maps_pages + 1):
+            if not alive:
+                break
+            n = hits = 0
+            for qq in combos:
+                if qq not in alive:
+                    continue
                 try:
-                    for place in maps.search_all(f"{q} in {city}", a.maps_pages):
-                        if in_blocked(place["address"]):
-                            skipped["maps"] += 1
-                            continue
-                        n += 1
-                        d = phones.root_domain(place["domain"] or phones.domain(place["website"]))
-                        is_match = d in companies
-                        key = place["place_id"] or (place["maps_name"], place["phone"])
-                        if key not in seen_places:
-                            seen_places.add(key)
-                            aw.writerow({**place, "query": f"{q} in {city}", "matched_apollo": "yes" if is_match else ""})
-                        if is_match and accept(d, place, "bulk"):
-                            hits += 1
-                except Done:
-                    log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)})")
-                    raise
+                    rows = maps.search(qq, page)
                 except Exception as e:
-                    log(f"  ! maps error '{q} in {city}': {e}")
+                    log(f"  ! maps error '{qq}' p{page}: {e}"); alive.discard(qq); continue
+                if len(rows) < 20:
+                    alive.discard(qq)
+                for place in rows:
+                    if in_blocked(place["address"]):
+                        skipped["maps"] += 1
+                        continue
+                    n += 1
+                    d = phones.root_domain(place["domain"] or phones.domain(place["website"]))
+                    is_match = d in companies
+                    key = place["place_id"] or (place["maps_name"], place["phone"])
+                    if key not in seen_places:
+                        seen_places.add(key)
+                        aw.writerow({**place, "query": qq, "matched_apollo": "yes" if is_match else ""})
+                    if is_match and accept(d, place, "bulk"):
+                        hits += 1
                 af.flush()
-                log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)}), {st['kept']} good leads")
+            log(f"  page {page}: {n} places, {hits} matched (total {len(matched)}), {st['kept']} qualified leads")
+            if a.target and st["kept"] < a.target and page < a.maps_pages and alive:
+                log(f"  {a.target - st['kept']} short of {a.target}, going to page {page + 1}")
 
         # 4. Gap fill
         if a.gap_fill:
@@ -241,32 +303,15 @@ def main():
         vw = csv.DictWriter(vf, fieldnames=FIELDS, extrasaction="ignore"); vw.writeheader(); vw.writerows(good)
     log(f"Validated numbers saved -> out/{a.preset}_validated.csv (never modified by Step 5)")
 
-    # 5. Contact person per lead
-    if a.contacts and good:
-        log(f"Step 5 Contact person for {len(good)} leads (Apollo people search, free)")
-        found, people, doms = 0, {}, {}
-        for i, row in enumerate(good, 1):
-            try:
-                c = contacts.best_contact(row["domain"])
-            except Exception as e:
-                log(f"  ! {row['name']}: {e}"); c = None
-            if c:
-                row.update(c); found += 1
-                people[c["apollo_person_id"]] = row
-                doms[c["apollo_person_id"]] = phones.root_domain(row["domain"])
-            if i % 25 == 0:
-                log(f"  {i}/{len(good)} searched, {found} contacts")
-        log(f"  {found}/{len(good)} leads have a contact on the tier list")
-        if a.emails and people:
-            log(f"  Getting work emails for {len(people)} contacts (up to {len(people)} Apollo credits)")
-            contacts.enrich_emails(people, doms, log)
-            bad = sum(1 for r in good if r.get("email_check", "").startswith("CHECK"))
-            log(f"  {sum(1 for r in good if r.get('contact_email'))} emails, {bad} flagged CHECK (domain differs from firm)")
-        for r in good:  # Apollo must never change a validated number
-            r["phone"], r["line_type"] = validated[r["domain"]]
-        with open(out_path, "w", newline="") as f2:
-            w2 = csv.DictWriter(f2, fieldnames=FIELDS, extrasaction="ignore"); w2.writeheader(); w2.writerows(good)
-        log("  Phone numbers are the Twilio-checked Maps numbers. Apollo is never used for phones.")
+    if a.contacts:
+        log(f"Skipped {st['no_contact']} firms with no contact that has an email (free check)")
+    if a.emails:
+        log(f"Email credits used: {st['credits']} ({st['bad_email']} dropped: no email or email domain differs from firm)")
+    if a.target and st["kept"] < a.target:
+        log(f"Only {st['kept']} of {a.target} found. Tick gap fill or raise Maps pages, then run again (everything is cached, reruns cost nothing extra).")
+    sf_path = f"out/{a.preset}_salesforce.csv"
+    write_salesforce(sf_path, good, preset)
+    log(f"Salesforce import file ({len(good)} leads) -> {sf_path}")
     log(f"Matches ({len(matched)}) -> out/{a.preset}_matched.csv")
     log(f"All Maps places ({len(seen_places)}) -> {all_path}")
     log(f"Done: {st['kept']} good leads -> {out_path}")

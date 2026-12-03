@@ -2,9 +2,9 @@
 # written to any file, or called. Edit this list (2-letter codes) to change it.
 #   FL, IN, MI, WA : the states already being removed from lists by hand.
 #   OK, MD         : named in a legal summary as having the broadest state telemarketing rules.
-# Not blocked yet but worth a lawyer's look before you add them: CT, AZ, TX, VA, UT.
+#   CT, AZ, TX, VA, UT : added after the first lists kept losing leads from these states.
 # This is a research starting point, not legal advice. Confirm with counsel.
-_blocked_states: [FL, IN, MI, WA, OK, MD]
+_blocked_states: [FL, IN, MI, WA, OK, MD, CT, AZ, TX, VA, UT]
 
 # Apollo: locations / employee_ranges / keywords decide WHO qualifies (11-200 staff).
 # Maps: maps_queries x maps_cities are bulk searches; results are kept only if their
@@ -18,6 +18,7 @@ portland_core:
   maps_cities: ["Portland, OR", "Tigard, OR", "Beaverton, OR", "Lake Oswego, OR"]
 
 portland_law:
+  sf_industry: Law
   locations: ["Portland, Oregon", "Tigard, Oregon", "Beaverton, Oregon", "Lake Oswego, Oregon"]
   employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
   keywords: ["law firm", "attorneys"]
@@ -31,6 +32,7 @@ _sizes: &sizes ["11,20", "21,50", "51,100", "101,200"]
 
 # National intake-heavy law. Each query x city = up to 10 Maps requests (Maps pages setting).
 law_national_intake:
+  sf_industry: Law
   locations: *us_cities_apollo
   employee_ranges: *sizes
   keywords: ["personal injury law", "immigration law", "family law", "criminal defense", "bankruptcy law"]
@@ -40,6 +42,7 @@ law_national_intake:
 
 # Construction and trades (matches past wins like Bridgewell Resources and Three Rivers Heating).
 construction_national:
+  sf_industry: Construction
   locations: *us_cities_apollo
   employee_ranges: *sizes
   keywords: ["general contractor", "commercial construction", "construction", "hvac", "mechanical contractor", "electrical contractor", "plumbing", "roofing"]
@@ -49,6 +52,7 @@ construction_national:
 
 # Wealth management and financial advisory (matches past wins like Stratvian).
 finance_national:
+  sf_industry: Finance
   locations: *us_cities_apollo
   employee_ranges: *sizes
   keywords: ["wealth management", "financial planning", "investment advisory", "financial advisor", "registered investment advisor", "accounting"]
