@@ -45,5 +45,5 @@ finance_national:
   employee_ranges: *sizes
   keywords: ["wealth management", "financial planning", "investment advisory", "financial advisor", "registered investment advisor", "accounting"]
   exclude_keywords: ["bank", "credit union", "insurance agency", "mortgage", "software", "fintech", "edward jones", "ameriprise", "northwestern mutual", "state farm"]
-  maps_queries: ["wealth management firm", "financial advisor", "financial planner", "investment advisor", "CPA firm"]
+  maps_queries: ["wealth management firm", "CPA firm", "financial planner"]  # best matchers in test; "financial advisor" and "investment advisor" matched ~5% and ~2%
   maps_cities: *us_cities_maps
