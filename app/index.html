@@ -62,6 +62,8 @@ ul{padding-left:18px} a{color:var(--acc)}
 <div><label>Apollo pages per keyword (100/page)</label><input name="max_pages" type="number" value="1" min="1"></div></div>
 <label>Salesforce export to exclude (optional CSV)</label><input type="file" name="exclude" accept=".csv">
 <div class="row"><div><label>Maps pages per search (20/page, max 10)</label><input name="maps_pages" type="number" value="10" min="1" max="10"></div><div></div></div>
+<div class="row"><div><label>Stop after this many good leads (blank = no limit)</label><input name="target" type="number" min="0" placeholder="e.g. 100"></div>
+<div><label>Max gap-fill lookups (blank = no limit)</label><input name="gap_limit" type="number" min="0" placeholder="e.g. 500"></div></div>
 <label><input type="checkbox" name="gap_fill" value="1"> Gap fill: look up Apollo companies the bulk search missed (more Maps calls)</label>
 <label><input type="checkbox" name="landline_only" value="1" checked> Landlines only (Twilio, ~1¢ per number)</label>
 <label><input type="checkbox" name="include_voip" value="1" checked> Also keep VoIP office lines (most law firms use these; they still ring a front desk)</label>

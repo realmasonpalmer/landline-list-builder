@@ -90,6 +90,8 @@ def run():
            "--max-pages", form.get("max_pages", "5")]
     cmd += ["--maps-pages", form.get("maps_pages", "10")]
     if form.get("gap_fill"): cmd.append("--gap-fill")
+    if form.get("target", "").strip() not in ("", "0"): cmd += ["--target", form["target"].strip()]
+    if form.get("gap_limit", "").strip() not in ("", "0"): cmd += ["--gap-limit", form["gap_limit"].strip()]
     if form.get("landline_only"): cmd.append("--landline-only")
     if form.get("include_voip"): cmd.append("--include-voip")
     if form.get("dry_run"): cmd.append("--dry-run")

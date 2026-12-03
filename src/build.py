@@ -47,6 +47,8 @@ def main():
     ap.add_argument("--exclude", help="Salesforce export CSV to dedupe against")
     ap.add_argument("--dry-run", action="store_true", help="Apollo only")
     ap.add_argument("--landline-only", action="store_true")
+    ap.add_argument("--target", type=int, default=0, help="Stop once this many good leads are written (0 = no limit)")
+    ap.add_argument("--gap-limit", type=int, default=0, help="Max gap-fill lookups (0 = no limit)")
     ap.add_argument("--include-voip", action="store_true", help="With --landline-only, also keep fixed/non-fixed VoIP")
     a = ap.parse_args()
 
@@ -95,93 +97,106 @@ def main():
     aw.writeheader()
     seen_places = set()
 
-    # 2-3. Maps bulk + domain join
-    log("Step 2/4 Maps bulk search + domain match")
+    # Matches are checked and written the moment they're found, so a run can stop
+    # as soon as it has --target good leads, and nothing found is ever lost.
+    mf = open(f"out/{a.preset}_matched.csv", "w", newline="")
+    mw = csv.DictWriter(mf, fieldnames=FIELDS, extrasaction="ignore"); mw.writeheader()
     matched = {}
-    cities = preset.get("maps_cities") or []
-    queries = preset.get("maps_queries") or []
-    for city in cities:
-        for q in queries:
-            n = hits = 0
-            try:
-                for place in maps.search_all(f"{q} in {city}", a.maps_pages):
-                    n += 1
-                    d = phones.root_domain(place["domain"] or phones.domain(place["website"]))
-                    is_match = d in companies
-                    key = place["place_id"] or (place["maps_name"], place["phone"])
-                    if key not in seen_places:
-                        seen_places.add(key)
-                        aw.writerow({**place, "query": f"{q} in {city}", "matched_apollo": "yes" if is_match else ""})
-                    if is_match and d not in matched and place["phone"]:
-                        matched[d] = {**place, "found_by": "bulk"}; hits += 1
-            except Exception as e:
-                log(f"  ! maps error '{q} in {city}': {e}")
-            af.flush()
-            log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)})")
+    st = {"kept": 0, "seen": set(ex_nums), "counts": {}, "twilio_ok": True}
+    keep_types = {"landline", "unchecked"} | ({"fixedVoip", "nonFixedVoip"} if a.include_voip else set())
 
-    # 4. Gap fill
-    if a.gap_fill:
-        todo = [c for d, c in companies.items() if d not in matched]
-        log(f"Step 3/4 Gap fill: {len(todo)} per-company lookups")
-        for i, co in enumerate(todo, 1):
-            try:
-                rows = maps.search(" ".join(x for x in (co["name"], co["city"], co["state"]) if x))
-            except Exception as e:
-                log(f"  ! {co['name']}: {e}"); continue
-            key = phones.root_domain(co["domain"])
-            for r in rows:
-                k2 = r["place_id"] or (r["maps_name"], r["phone"])
-                if k2 not in seen_places:
-                    seen_places.add(k2)
-                    m = phones.root_domain(r["domain"] or phones.domain(r["website"])) == key
-                    aw.writerow({**r, "query": f"lookup: {co['name']}", "matched_apollo": "yes" if m else ""})
-            hit = next((r for r in rows if phones.root_domain(r["domain"] or phones.domain(r["website"])) == key and r["phone"]), None)
-            if hit:
-                matched[key] = {**hit, "found_by": "lookup"}
-            if i % 25 == 0:
-                af.flush()
-                log(f"  {i}/{len(todo)} looked up, total matched {len(matched)}")
-    else:
-        log("Step 3/4 Gap fill skipped")
+    class Done(Exception):
+        pass
 
-    # Save every match before Twilio, so nothing paid for is lost
-    with open(f"out/{a.preset}_matched.csv", "w", newline="") as mf:
-        mw = csv.DictWriter(mf, fieldnames=FIELDS, extrasaction="ignore"); mw.writeheader()
-        for d, place in matched.items():
-            mw.writerow({**companies[d], **place, "phone": phones.e164(place["phone"]) or place["phone"]})
-    log(f"  saved {len(matched)} matches (before line check) -> out/{a.preset}_matched.csv")
-
-    # 5. Phones
-    log(f"Step 4/4 Phone check on {len(matched)} numbers")
-    seen, kept, counts = set(ex_nums), 0, {}
-    twilio_ok = True
-    for d, place in matched.items():
+    def accept(d, place, found_by):
+        """Record a match, check its line type, write it if it qualifies. Raises Done at target."""
+        if d in matched or not place["phone"]:
+            return False
+        matched[d] = {**place, "found_by": found_by}
         num = phones.e164(place["phone"])
-        if not num or num in seen:
-            continue
-        seen.add(num)
+        mw.writerow({**companies[d], **matched[d], "phone": num or place["phone"]}); mf.flush()
+        if not num or num in st["seen"]:
+            return True
+        st["seen"].add(num)
         lt = ""
-        if twilio_ok:
+        if st["twilio_ok"]:
             try:
                 lt = phones.line_type(num)
             except phones.TwilioError as e:
-                twilio_ok = False
+                st["twilio_ok"] = False
                 log(f"  ! Twilio stopped ({e}). Remaining numbers are kept as 'unchecked'.")
-                log("    Add Twilio funds before the next run; re-running also re-spends Maps requests.")
-        if not twilio_ok:
+        if not st["twilio_ok"]:
             lt = "unchecked"
-        counts[lt or "unchecked"] = counts.get(lt or "unchecked", 0) + 1
-        keep = {"landline", "unchecked"} | ({"fixedVoip", "nonFixedVoip"} if a.include_voip else set())
-        if a.landline_only and lt not in keep:
-            continue
-        w.writerow({**companies[d], **place, "phone": num, "line_type": lt})
-        kept += 1
-        if kept % 50 == 0:
-            f.flush(); log(f"  {kept} rows written")
-    f.close(); af.close()
-    log(f"Line types: {counts}")
+        st["counts"][lt or "unchecked"] = st["counts"].get(lt or "unchecked", 0) + 1
+        if a.landline_only and lt not in keep_types:
+            return True
+        w.writerow({**companies[d], **matched[d], "phone": num, "line_type": lt}); f.flush()
+        st["kept"] += 1
+        if a.target and st["kept"] >= a.target:
+            raise Done()
+        return True
+
+    try:
+        # 2-3. Maps bulk + domain join
+        log("Step 2/3 Maps bulk search + domain match + line check")
+        cities = preset.get("maps_cities") or []
+        queries = preset.get("maps_queries") or []
+        for city in cities:
+            for q in queries:
+                n = hits = 0
+                try:
+                    for place in maps.search_all(f"{q} in {city}", a.maps_pages):
+                        n += 1
+                        d = phones.root_domain(place["domain"] or phones.domain(place["website"]))
+                        is_match = d in companies
+                        key = place["place_id"] or (place["maps_name"], place["phone"])
+                        if key not in seen_places:
+                            seen_places.add(key)
+                            aw.writerow({**place, "query": f"{q} in {city}", "matched_apollo": "yes" if is_match else ""})
+                        if is_match and accept(d, place, "bulk"):
+                            hits += 1
+                except Done:
+                    log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)})")
+                    raise
+                except Exception as e:
+                    log(f"  ! maps error '{q} in {city}': {e}")
+                af.flush()
+                log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)}), {st['kept']} good leads")
+
+        # 4. Gap fill
+        if a.gap_fill:
+            todo = [c for d, c in companies.items() if d not in matched]
+            if a.gap_limit:
+                todo = todo[:a.gap_limit]
+            log(f"Step 3/3 Gap fill: {len(todo)} per-company lookups")
+            for i, co in enumerate(todo, 1):
+                try:
+                    rows = maps.search(" ".join(x for x in (co["name"], co["city"], co["state"]) if x))
+                except Exception as e:
+                    log(f"  ! {co['name']}: {e}"); continue
+                key = phones.root_domain(co["domain"])
+                for r in rows:
+                    k2 = r["place_id"] or (r["maps_name"], r["phone"])
+                    if k2 not in seen_places:
+                        seen_places.add(k2)
+                        m = phones.root_domain(r["domain"] or phones.domain(r["website"])) == key
+                        aw.writerow({**r, "query": f"lookup: {co['name']}", "matched_apollo": "yes" if m else ""})
+                hit = next((r for r in rows if phones.root_domain(r["domain"] or phones.domain(r["website"])) == key and r["phone"]), None)
+                if hit:
+                    accept(key, hit, "lookup")
+                if i % 25 == 0:
+                    af.flush()
+                    log(f"  {i}/{len(todo)} looked up, total matched {len(matched)}, {st['kept']} good leads")
+        else:
+            log("Step 3/3 Gap fill skipped")
+    except Done:
+        log(f"Reached target of {a.target} good leads. Stopping early.")
+
+    f.close(); af.close(); mf.close()
+    log(f"Line types: {st['counts']}")
+    log(f"Matches ({len(matched)}) -> out/{a.preset}_matched.csv")
     log(f"All Maps places ({len(seen_places)}) -> {all_path}")
-    log(f"Done: {kept} rows -> {out_path}")
+    log(f"Done: {st['kept']} good leads -> {out_path}")
 
 
 if __name__ == "__main__":
