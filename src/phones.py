@@ -26,8 +26,13 @@ def line_type(num):
     sid, tok = os.environ.get("TWILIO_ACCOUNT_SID"), os.environ.get("TWILIO_AUTH_TOKEN")
     if not (sid and tok and num):
         return ""
-    r = requests.get(f"https://lookups.twilio.com/v2/PhoneNumbers/{num}",
-                     params={"Fields": "line_type_intelligence"}, auth=(sid, tok), timeout=30)
+    import time
+    for attempt in range(4):
+        r = requests.get(f"https://lookups.twilio.com/v2/PhoneNumbers/{num}",
+                         params={"Fields": "line_type_intelligence"}, auth=(sid, tok), timeout=30)
+        if r.status_code not in (429, 500, 502, 503, 504):
+            break
+        time.sleep(5 * (attempt + 1))
     if not r.ok:
         raise TwilioError(f"HTTP {r.status_code}: {r.text[:200]}")
     return ((r.json().get("line_type_intelligence") or {}).get("type")) or ""

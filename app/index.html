@@ -64,6 +64,7 @@ ul{padding-left:18px} a{color:var(--acc)}
 <div class="row"><div><label>Maps pages per search (20/page, max 10)</label><input name="maps_pages" type="number" value="10" min="1" max="10"></div><div></div></div>
 <label><input type="checkbox" name="gap_fill" value="1"> Gap fill: look up Apollo companies the bulk search missed (more Maps calls)</label>
 <label><input type="checkbox" name="landline_only" value="1" checked> Landlines only (Twilio, ~1¢ per number)</label>
+<label><input type="checkbox" name="include_voip" value="1" checked> Also keep VoIP office lines (most law firms use these; they still ring a front desk)</label>
 <label><input type="checkbox" name="dry_run" value="1"> Dry run (Apollo only, no Maps calls)</label>
 <button>Start</button> <button type="button" class="sec" onclick="post('/api/stop')">Stop</button>
 </form>

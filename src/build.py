@@ -47,6 +47,7 @@ def main():
     ap.add_argument("--exclude", help="Salesforce export CSV to dedupe against")
     ap.add_argument("--dry-run", action="store_true", help="Apollo only")
     ap.add_argument("--landline-only", action="store_true")
+    ap.add_argument("--include-voip", action="store_true", help="With --landline-only, also keep fixed/non-fixed VoIP")
     a = ap.parse_args()
 
     need = ["APOLLO_API_KEY"] + ([] if a.dry_run else ["MAPS_API_KEY"])
@@ -131,6 +132,13 @@ def main():
     else:
         log("Step 3/4 Gap fill skipped")
 
+    # Save every match before Twilio, so nothing paid for is lost
+    with open(f"out/{a.preset}_matched.csv", "w", newline="") as mf:
+        mw = csv.DictWriter(mf, fieldnames=FIELDS, extrasaction="ignore"); mw.writeheader()
+        for d, place in matched.items():
+            mw.writerow({**companies[d], **place, "phone": phones.e164(place["phone"]) or place["phone"]})
+    log(f"  saved {len(matched)} matches (before line check) -> out/{a.preset}_matched.csv")
+
     # 5. Phones
     log(f"Step 4/4 Phone check on {len(matched)} numbers")
     seen, kept, counts = set(ex_nums), 0, {}
@@ -151,7 +159,8 @@ def main():
         if not twilio_ok:
             lt = "unchecked"
         counts[lt or "unchecked"] = counts.get(lt or "unchecked", 0) + 1
-        if a.landline_only and lt not in ("landline", "unchecked"):
+        keep = {"landline", "unchecked"} | ({"fixedVoip", "nonFixedVoip"} if a.include_voip else set())
+        if a.landline_only and lt not in keep:
             continue
         w.writerow({**companies[d], **place, "phone": num, "line_type": lt})
         kept += 1

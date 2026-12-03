@@ -91,6 +91,7 @@ def run():
     cmd += ["--maps-pages", form.get("maps_pages", "10")]
     if form.get("gap_fill"): cmd.append("--gap-fill")
     if form.get("landline_only"): cmd.append("--landline-only")
+    if form.get("include_voip"): cmd.append("--include-voip")
     if form.get("dry_run"): cmd.append("--dry-run")
     up = request.files.get("exclude")
     if up and up.filename:
