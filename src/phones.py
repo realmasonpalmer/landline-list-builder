@@ -17,6 +17,10 @@ def domain(url):
     return host.removeprefix("www.")
 
 
+class TwilioError(Exception):
+    pass
+
+
 def line_type(num):
     """Twilio Lookup v2 line type ('landline', 'mobile', 'nonFixedVoip', ...). Blank if not configured."""
     sid, tok = os.environ.get("TWILIO_ACCOUNT_SID"), os.environ.get("TWILIO_AUTH_TOKEN")
@@ -25,7 +29,7 @@ def line_type(num):
     r = requests.get(f"https://lookups.twilio.com/v2/PhoneNumbers/{num}",
                      params={"Fields": "line_type_intelligence"}, auth=(sid, tok), timeout=30)
     if not r.ok:
-        return ""
+        raise TwilioError(f"HTTP {r.status_code}: {r.text[:200]}")
     return ((r.json().get("line_type_intelligence") or {}).get("type")) or ""
 
 

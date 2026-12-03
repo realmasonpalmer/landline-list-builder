@@ -134,14 +134,24 @@ def main():
     # 5. Phones
     log(f"Step 4/4 Phone check on {len(matched)} numbers")
     seen, kept, counts = set(ex_nums), 0, {}
+    twilio_ok = True
     for d, place in matched.items():
         num = phones.e164(place["phone"])
         if not num or num in seen:
             continue
         seen.add(num)
-        lt = phones.line_type(num)
+        lt = ""
+        if twilio_ok:
+            try:
+                lt = phones.line_type(num)
+            except phones.TwilioError as e:
+                twilio_ok = False
+                log(f"  ! Twilio stopped ({e}). Remaining numbers are kept as 'unchecked'.")
+                log("    Add Twilio funds, then re-run with the same settings to check them.")
+        if not twilio_ok:
+            lt = "unchecked"
         counts[lt or "unchecked"] = counts.get(lt or "unchecked", 0) + 1
-        if a.landline_only and lt != "landline":
+        if a.landline_only and lt not in ("landline", "unchecked"):
             continue
         w.writerow({**companies[d], **place, "phone": num, "line_type": lt})
         kept += 1
