@@ -147,7 +147,7 @@ def main():
             except phones.TwilioError as e:
                 twilio_ok = False
                 log(f"  ! Twilio stopped ({e}). Remaining numbers are kept as 'unchecked'.")
-                log("    Add Twilio funds, then re-run with the same settings to check them.")
+                log("    Add Twilio funds before the next run; re-running also re-spends Maps requests.")
         if not twilio_ok:
             lt = "unchecked"
         counts[lt or "unchecked"] = counts.get(lt or "unchecked", 0) + 1
