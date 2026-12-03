@@ -1,0 +1,17 @@
+# Apollo filters. employee ranges use Apollo's "min,max" format.
+portland_core:
+  locations: ["Portland, Oregon", "Tigard, Oregon", "Beaverton, Oregon", "Lake Oswego, Oregon"]
+  employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
+  keywords: ["law firm", "wealth management", "financial advisor", "construction", "hvac"]
+
+portland_law:
+  locations: ["Portland, Oregon", "Tigard, Oregon", "Beaverton, Oregon", "Lake Oswego, Oregon"]
+  employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
+  keywords: ["law firm", "attorneys"]
+
+# National law: practice areas that run ads and staff phone intake.
+law_national_intake:
+  locations: ["United States"]
+  employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
+  keywords: ["personal injury law", "immigration law", "family law", "criminal defense", "bankruptcy law"]
+  exclude_keywords: ["business law", "corporate law", "software", "association"]

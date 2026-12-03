@@ -1,0 +1,29 @@
+import os, requests, phonenumbers
+from urllib.parse import urlparse
+
+
+def e164(raw):
+    try:
+        p = phonenumbers.parse(raw, "US")
+        return phonenumbers.format_number(p, phonenumbers.PhoneNumberFormat.E164) if phonenumbers.is_valid_number(p) else ""
+    except phonenumbers.NumberParseException:
+        return ""
+
+
+def domain(url):
+    if not url:
+        return ""
+    host = urlparse(url if "//" in url else "//" + url).netloc.lower()
+    return host.removeprefix("www.")
+
+
+def line_type(num):
+    """Twilio Lookup v2 line type ('landline', 'mobile', 'nonFixedVoip', ...). Blank if not configured."""
+    sid, tok = os.environ.get("TWILIO_ACCOUNT_SID"), os.environ.get("TWILIO_AUTH_TOKEN")
+    if not (sid and tok and num):
+        return ""
+    r = requests.get(f"https://lookups.twilio.com/v2/PhoneNumbers/{num}",
+                     params={"Fields": "line_type_intelligence"}, auth=(sid, tok), timeout=30)
+    if not r.ok:
+        return ""
+    return ((r.json().get("line_type_intelligence") or {}).get("type")) or ""
