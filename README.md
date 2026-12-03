@@ -16,7 +16,7 @@ Output: `out/<preset>.csv`.
 ## Install the Mac app
 
 ```bash
-REPO_URL=https://github.com/OWNER/landline-list-builder.git bash install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/realmasonpalmer/landline-list-builder/main/install.sh)
 ```
 
 This clones the repo into `~/Library/Application Support/LandlineListBuilder`, creates a Python

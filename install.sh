@@ -1,9 +1,9 @@
 #!/bin/bash
 # Install or reinstall Landline List Builder on macOS.
-#   bash <(curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/install.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/realmasonpalmer/landline-list-builder/main/install.sh)
 # or from a clone:  ./install.sh
 set -euo pipefail
-REPO_URL="${REPO_URL:-https://github.com/OWNER/landline-list-builder.git}"
+REPO_URL="${REPO_URL:-https://github.com/realmasonpalmer/landline-list-builder.git}"
 DIR="$HOME/Library/Application Support/LandlineListBuilder"
 APP="/Applications/Landline List Builder.app"
 
