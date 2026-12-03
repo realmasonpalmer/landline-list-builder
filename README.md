@@ -5,11 +5,11 @@ Builds landline call lists by combining **Apollo company search** (who to call) 
 
 ## Pipeline
 
-1. **Apollo search** – filter by location, employee range, industry keywords. Returns name, domain, city.
-2. **Maps lookup** – query `"<company name> <city>"` against your Maps extractor; grab phone + website.
-3. **Domain match** – keep a row only if the Maps website domain equals Apollo's domain (kills wrong-business hits).
-4. **Phone checks** – normalize to E.164; optional line-type lookup (Twilio Lookup) to keep `landline` only.
-5. **Dedupe** – by phone and domain, and against an optional Salesforce export CSV (`--exclude`).
+1. **Apollo search**: every 11–200 employee company for the preset (name, domain, city).
+2. **Maps bulk search**: each `maps_queries` × `maps_cities` combo via GMaps Extractor v2 (up to 200 places per search).
+3. **Domain join** (local, free): keep Maps places whose website domain is in the Apollo list.
+4. **Gap fill** (optional): per-company Maps lookup for Apollo companies the bulk pass missed.
+5. **Twilio Lookup** line type, then dedupe against itself and an optional Salesforce export.
 
 Output: `out/<preset>.csv`.
 

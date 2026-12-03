@@ -1,14 +1,26 @@
+"""Apollo list + Maps bulk search, joined on website domain, then Twilio line type.
+
+Steps:
+  1. Apollo: every 11-200 employee company for the preset -> {domain: company}
+  2. Maps bulk: each maps_query x each city, up to 200 places per search
+  3. Join on domain (free, local) -> company in size range with its Maps phone
+  4. Optional gap fill: per-company Maps lookup for Apollo companies not found in step 2
+  5. Twilio line type, dedupe, write CSV
+"""
 import argparse, csv, os, sys
 import yaml
 from dotenv import load_dotenv
 from . import apollo, maps, phones
 
-FIELDS = ["name", "domain", "city", "state", "employees", "industry", "search_keyword",
-          "phone", "line_type", "maps_name", "address", "category", "match", "apollo_id"]
+FIELDS = ["name", "domain", "city", "state", "employees", "industry", "phone", "line_type",
+          "maps_name", "address", "category", "found_by", "search_keyword", "apollo_id"]
+
+
+def log(msg):
+    print(msg, flush=True)
 
 
 def load_exclusions(path):
-    """Domains/phones from a Salesforce export CSV (any columns named Website/Domain/Phone)."""
     doms, nums = set(), set()
     if not path:
         return doms, nums
@@ -29,54 +41,100 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preset", required=True)
     ap.add_argument("--presets-file", default="presets.yaml")
-    ap.add_argument("--max-pages", type=int, default=5)
-    ap.add_argument("--exclude", help="Salesforce accounts export CSV to dedupe against")
-    ap.add_argument("--dry-run", action="store_true", help="Apollo only, no Maps/phone calls")
-    ap.add_argument("--landline-only", action="store_true", help="Drop rows whose line type isn't landline")
+    ap.add_argument("--max-pages", type=int, default=5, help="Apollo pages per keyword (100/page)")
+    ap.add_argument("--maps-pages", type=int, default=10, help="Maps pages per search (20/page, max 10)")
+    ap.add_argument("--gap-fill", action="store_true", help="Per-company Maps lookup for unmatched Apollo companies")
+    ap.add_argument("--exclude", help="Salesforce export CSV to dedupe against")
+    ap.add_argument("--dry-run", action="store_true", help="Apollo only")
+    ap.add_argument("--landline-only", action="store_true")
     a = ap.parse_args()
 
     need = ["APOLLO_API_KEY"] + ([] if a.dry_run else ["MAPS_API_KEY"])
+    if a.landline_only:
+        need += ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]
     missing = [k for k in need if not os.environ.get(k)]
     if missing:
-        sys.exit("Missing settings: " + ", ".join(missing) + " (add them under Settings)")
+        sys.exit("Missing settings: " + ", ".join(missing) + " (open Settings in the app)")
+
     preset = yaml.safe_load(open(a.presets_file))[a.preset]
     ex_doms, ex_nums = load_exclusions(a.exclude)
+
+    # 1. Apollo
+    log("Step 1/4 Apollo company search")
+    companies = {}
+    for co in apollo.search(preset, a.max_pages):
+        d = co["domain"]
+        if d and d not in ex_doms and d not in companies:
+            companies[d] = co
+            if len(companies) % 100 == 0:
+                log(f"  {len(companies)} companies")
+    log(f"  {len(companies)} companies in size range (after Salesforce exclusions)")
+
     os.makedirs("out", exist_ok=True)
     out_path = f"out/{a.preset}.csv"
-    seen_doms, seen_nums = set(ex_doms), set(ex_nums)
-    kept = scanned = 0
+    f = open(out_path, "w", newline="")
+    w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
+    w.writeheader()
 
-    with open(out_path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
-        w.writeheader()
-        for co in apollo.search(preset, a.max_pages):
-            scanned += 1
-            if scanned % 25 == 0:
-                print(f"... scanned {scanned}, kept {kept}", flush=True)
-            if not co["domain"] or co["domain"] in seen_doms:
-                continue
-            seen_doms.add(co["domain"])
-            if a.dry_run:
-                w.writerow(co); kept += 1; continue
+    if a.dry_run:
+        for co in companies.values():
+            w.writerow(co)
+        f.close(); log(f"Dry run: wrote {len(companies)} companies -> {out_path}"); return
+
+    # 2-3. Maps bulk + domain join
+    log("Step 2/4 Maps bulk search + domain match")
+    matched = {}
+    cities = preset.get("maps_cities") or []
+    queries = preset.get("maps_queries") or []
+    for city in cities:
+        for q in queries:
+            n = hits = 0
             try:
-                results = maps.lookup(co["name"], co["city"], co["state"])
+                for place in maps.search_all(f"{q} in {city}", a.maps_pages):
+                    n += 1
+                    d = place["domain"] or phones.domain(place["website"])
+                    if d in companies and d not in matched and place["phone"]:
+                        matched[d] = {**place, "found_by": "bulk"}; hits += 1
             except Exception as e:
-                print(f"maps error for {co['name']}: {e}", file=sys.stderr); continue
-            hit = next((r for r in results if (r["domain"] or phones.domain(r["website"])) == co["domain"]), None)
-            if not hit:
-                continue  # no Maps listing matching Apollo's domain
-            num = phones.e164(hit["phone"])
-            if not num or num in seen_nums:
-                continue
-            seen_nums.add(num)
-            lt = phones.line_type(num)
-            if a.landline_only and lt != "landline":
-                continue
-            w.writerow({**co, **hit, "phone": num, "line_type": lt, "match": "domain"})
-            kept += 1
-            f.flush()
-            print(f"+ {co['name']}  {num}  {lt}", flush=True)
-    print(f"scanned {scanned} companies, wrote {kept} rows -> {out_path}")
+                log(f"  ! maps error '{q} in {city}': {e}")
+            log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)})")
+
+    # 4. Gap fill
+    if a.gap_fill:
+        todo = [c for d, c in companies.items() if d not in matched]
+        log(f"Step 3/4 Gap fill: {len(todo)} per-company lookups")
+        for i, co in enumerate(todo, 1):
+            try:
+                rows = maps.search(" ".join(x for x in (co["name"], co["city"], co["state"]) if x))
+            except Exception as e:
+                log(f"  ! {co['name']}: {e}"); continue
+            hit = next((r for r in rows if (r["domain"] or phones.domain(r["website"])) == co["domain"] and r["phone"]), None)
+            if hit:
+                matched[co["domain"]] = {**hit, "found_by": "lookup"}
+            if i % 25 == 0:
+                log(f"  {i}/{len(todo)} looked up, total matched {len(matched)}")
+    else:
+        log("Step 3/4 Gap fill skipped")
+
+    # 5. Phones
+    log(f"Step 4/4 Phone check on {len(matched)} numbers")
+    seen, kept, counts = set(ex_nums), 0, {}
+    for d, place in matched.items():
+        num = phones.e164(place["phone"])
+        if not num or num in seen:
+            continue
+        seen.add(num)
+        lt = phones.line_type(num)
+        counts[lt or "unchecked"] = counts.get(lt or "unchecked", 0) + 1
+        if a.landline_only and lt != "landline":
+            continue
+        w.writerow({**companies[d], **place, "phone": num, "line_type": lt})
+        kept += 1
+        if kept % 50 == 0:
+            f.flush(); log(f"  {kept} rows written")
+    f.close()
+    log(f"Line types: {counts}")
+    log(f"Done: {kept} rows -> {out_path}")
 
 
 if __name__ == "__main__":

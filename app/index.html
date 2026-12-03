@@ -2,6 +2,10 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Landline List Builder</title>
 <style>
+#wiz{position:fixed;inset:0;background:var(--bg);overflow:auto;display:none}
+.step{display:none}.step.on{display:block}
+.ok{color:var(--acc)}.bad{color:#c0392b}
+ol{padding-left:20px;line-height:1.6}
 :root{--bg:#f6f6f4;--card:#fff;--fg:#1d1d1b;--mut:#6b6b66;--acc:#2f6f4f;--bd:#e2e2dc}
 @media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#20201e;--fg:#ececea;--mut:#9a9a94;--acc:#5fb98a;--bd:#33332f}}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px -apple-system,system-ui,sans-serif}
@@ -16,7 +20,39 @@ button{margin-top:12px;padding:8px 14px;border:0;border-radius:6px;background:va
 button.sec{background:transparent;color:var(--fg);border:1px solid var(--bd)}
 pre{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:10px;max-height:280px;overflow:auto;font-size:12px;white-space:pre-wrap}
 ul{padding-left:18px} a{color:var(--acc)}
-</style></head><body><main>
+</style></head><body><div id="wiz"><main>
+<h1>Set up Landline List Builder</h1><div class="mut">Step <span id="wn">1</span> of 4 · keys stay on this Mac</div>
+
+<section class="step" data-s="1"><h2>1. Apollo API key</h2>
+<ol><li>Log in to app.apollo.io</li><li>Settings → Integrations → API → <b>API Keys</b></li>
+<li>Create a key (enable the company/organization search endpoint, or tick "master key")</li><li>Paste it below</li></ol>
+<label>Apollo API key</label><input id="w_APOLLO_API_KEY" type="password">
+<button type="button" class="sec" onclick="testSvc('apollo')">Test connection</button> <span id="t_apollo"></span>
+<br><button onclick="next(1)">Next</button></section>
+
+<section class="step" data-s="2"><h2>2. GMaps Extractor API key</h2>
+<ol><li>Log in at gmapsextractor.com</li><li>Open your dashboard / API section and copy your <b>API token</b></li><li>Paste it below</li></ol>
+<label>GMaps Extractor token</label><input id="w_MAPS_API_KEY" type="password">
+<div class="mut">No free test for this one; your first run will confirm it.</div>
+<button class="sec" onclick="go(1)">Back</button> <button onclick="next(2)">Next</button></section>
+
+<section class="step" data-s="3"><h2>3. Twilio (landline check, optional)</h2>
+<ol><li>Sign up at twilio.com and add a payment method (trial credit works for testing)</li>
+<li>Console home → <b>Account Info</b>: copy <b>Account SID</b> and <b>Auth Token</b></li>
+<li>Lookup is pay-as-you-go; no phone number purchase needed</li></ol>
+<label>Account SID</label><input id="w_TWILIO_ACCOUNT_SID">
+<label>Auth Token</label><input id="w_TWILIO_AUTH_TOKEN" type="password">
+<button type="button" class="sec" onclick="testSvc('twilio')">Test connection</button> <span id="t_twilio"></span>
+<br><button class="sec" onclick="go(2)">Back</button> <button onclick="next(3)">Next</button>
+<button class="sec" onclick="go(4)">Skip</button></section>
+
+<section class="step" data-s="4"><h2>4. You're set</h2>
+<ol><li>Pick a preset (start with <b>portland_law</b>)</li><li>Set Apollo pages to 1 for the first run and check your Apollo credit balance after</li>
+<li>Download the CSV from <b>Lists</b></li><li>Before dialing: scrub against the National DNC list, and an AI voice must not claim to be human</li></ol>
+<button onclick="closeWizard()">Open the app</button></section>
+</main></div>
+
+<main>
 <h1>Landline List Builder</h1>
 <div class="mut">Apollo search → Maps phone → domain match → line type → dedupe · <span id="ver"></span></div>
 
@@ -25,7 +61,9 @@ ul{padding-left:18px} a{color:var(--acc)}
 <div class="row"><div><label>Preset</label><select name="preset" id="preset"></select></div>
 <div><label>Apollo pages per keyword (100/page)</label><input name="max_pages" type="number" value="1" min="1"></div></div>
 <label>Salesforce export to exclude (optional CSV)</label><input type="file" name="exclude" accept=".csv">
-<label><input type="checkbox" name="landline_only" value="1"> Landlines only (needs Twilio keys)</label>
+<div class="row"><div><label>Maps pages per search (20/page, max 10)</label><input name="maps_pages" type="number" value="10" min="1" max="10"></div><div></div></div>
+<label><input type="checkbox" name="gap_fill" value="1"> Gap fill: look up Apollo companies the bulk search missed (more Maps calls)</label>
+<label><input type="checkbox" name="landline_only" value="1" checked> Landlines only (Twilio, ~1¢ per number)</label>
 <label><input type="checkbox" name="dry_run" value="1"> Dry run (Apollo only, no Maps calls)</label>
 <button>Start</button> <button type="button" class="sec" onclick="post('/api/stop')">Stop</button>
 </form>
@@ -43,6 +81,7 @@ ul{padding-left:18px} a{color:var(--acc)}
 <button>Save</button></form></section>
 
 <section><h2>App</h2>
+<button class="sec" onclick="openWizard()">Run setup again</button>
 <button onclick="update()">Check for updates</button> <button class="sec" onclick="post('/api/quit').then(()=>document.body.innerHTML='<main>Closed. Reopen from Applications.</main>')">Quit</button>
 <pre id="upd" hidden></pre></section>
 </main><script>
@@ -64,5 +103,16 @@ $('settings').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(n
 async function update(){const u=$('upd');u.hidden=false;u.textContent='Updating…';
   const r=await post('/api/update');u.textContent=r.output+(r.ok?'\nRestarting…':'\nUpdate failed.');
   if(r.ok)setTimeout(()=>location.reload(),4000)}
+const W=['APOLLO_API_KEY','MAPS_API_KEY','TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN'];
+function go(n){document.querySelectorAll('.step').forEach(e=>e.classList.toggle('on',e.dataset.s==n));$('wn').textContent=n}
+function vals(){const d={};W.forEach(k=>{const v=$('w_'+k).value.trim();if(v)d[k]=v});return d}
+async function saveW(){await post('/api/settings',{headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())})}
+async function next(n){await saveW();go(n+1)}
+async function testSvc(s){const t=$('t_'+s);t.textContent='Testing…';t.className='';
+  const r=await post('/api/test/'+s,{headers:{'Content-Type':'application/json'},body:JSON.stringify(vals())});
+  t.textContent=r.msg;t.className=r.ok?'ok':'bad'}
+function openWizard(){$('wiz').style.display='block';go(1)}
+function closeWizard(){$('wiz').style.display='none';refresh()}
+fetch('/api/state').then(r=>r.json()).then(s=>{if(!s.configured)openWizard()});
 refresh();setInterval(refresh,2000);
 </script></body></html>

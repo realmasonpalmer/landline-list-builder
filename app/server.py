@@ -35,7 +35,8 @@ def state():
     running = job["proc"] is not None and job["proc"].poll() is None
     ver = subprocess.run(["git", "log", "-1", "--format=%h %cd", "--date=short"], cwd=ROOT,
                          capture_output=True, text=True).stdout.strip()
-    return jsonify(presets=presets, files=files, running=running, log=job["log"][-300:], version=ver,
+    configured = bool(env.get("APOLLO_API_KEY") and env.get("MAPS_API_KEY"))
+    return jsonify(configured=configured, presets=presets, files=files, running=running, log=job["log"][-300:], version=ver,
                    settings={k: ("set" if env.get(k) else "") for k in KEYS},
                    maps_url=env.get("MAPS_API_URL", ""))
 
@@ -58,6 +59,28 @@ def _pump(proc):
     job["log"].append(f"— finished (exit {proc.wait()})")
 
 
+@app.post("/api/test/<svc>")
+def test(svc):
+    """Free connection checks (no credits used)."""
+    import requests
+    env = {**read_env(), **{k: v for k, v in (request.json or {}).items() if v}}
+    try:
+        if svc == "apollo":
+            r = requests.get("https://api.apollo.io/v1/auth/health",
+                             headers={"X-Api-Key": env.get("APOLLO_API_KEY", "")}, timeout=20)
+            ok = r.ok and r.json().get("is_logged_in", r.ok)
+        elif svc == "twilio":
+            sid = env.get("TWILIO_ACCOUNT_SID", "")
+            r = requests.get(f"https://api.twilio.com/2010-04-01/Accounts/{sid}.json",
+                             auth=(sid, env.get("TWILIO_AUTH_TOKEN", "")), timeout=20)
+            ok = r.ok
+        else:
+            return jsonify(ok=False, msg="No free test for this service")
+        return jsonify(ok=bool(ok), msg="Connected" if ok else f"Rejected (HTTP {r.status_code})")
+    except Exception as e:
+        return jsonify(ok=False, msg=str(e))
+
+
 @app.post("/api/run")
 def run():
     if job["proc"] and job["proc"].poll() is None:
@@ -65,6 +88,8 @@ def run():
     form = request.form
     cmd = [sys.executable, "-u", "-m", "src.build", "--preset", form["preset"],
            "--max-pages", form.get("max_pages", "5")]
+    cmd += ["--maps-pages", form.get("maps_pages", "10")]
+    if form.get("gap_fill"): cmd.append("--gap-fill")
     if form.get("landline_only"): cmd.append("--landline-only")
     if form.get("dry_run"): cmd.append("--dry-run")
     up = request.files.get("exclude")

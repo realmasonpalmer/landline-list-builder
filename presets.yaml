@@ -1,17 +1,29 @@
-# Apollo filters. employee ranges use Apollo's "min,max" format.
+# Apollo: locations / employee_ranges / keywords decide WHO qualifies (11-200 staff).
+# Maps: maps_queries x maps_cities are bulk searches; results are kept only if their
+# website domain is in the Apollo list. Each search returns up to 200 places.
+
 portland_core:
   locations: ["Portland, Oregon", "Tigard, Oregon", "Beaverton, Oregon", "Lake Oswego, Oregon"]
   employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
   keywords: ["law firm", "wealth management", "financial advisor", "construction", "hvac"]
+  maps_queries: ["law firm", "wealth management", "financial advisor", "general contractor", "construction company", "hvac contractor"]
+  maps_cities: ["Portland, OR", "Tigard, OR", "Beaverton, OR", "Lake Oswego, OR"]
 
 portland_law:
   locations: ["Portland, Oregon", "Tigard, Oregon", "Beaverton, Oregon", "Lake Oswego, Oregon"]
   employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
   keywords: ["law firm", "attorneys"]
+  maps_queries: ["law firm", "personal injury attorney", "family law attorney", "estate planning attorney"]
+  maps_cities: ["Portland, OR", "Tigard, OR", "Beaverton, OR", "Lake Oswego, OR"]
 
-# National law: practice areas that run ads and staff phone intake.
+# National intake-heavy law. Add cities as needed; each query x city = up to 10 Maps calls.
 law_national_intake:
   locations: ["United States"]
   employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
   keywords: ["personal injury law", "immigration law", "family law", "criminal defense", "bankruptcy law"]
   exclude_keywords: ["business law", "corporate law", "software", "association"]
+  maps_queries: ["personal injury lawyer", "immigration lawyer", "family law attorney", "criminal defense attorney", "bankruptcy attorney"]
+  maps_cities: ["New York, NY", "Los Angeles, CA", "Chicago, IL", "Houston, TX", "Phoenix, AZ", "Philadelphia, PA",
+                "San Antonio, TX", "San Diego, CA", "Dallas, TX", "Atlanta, GA", "Miami, FL", "Denver, CO",
+                "Seattle, WA", "Portland, OR", "Las Vegas, NV", "Charlotte, NC", "Nashville, TN", "Tampa, FL",
+                "Orlando, FL", "Columbus, OH", "Indianapolis, IN", "Detroit, MI", "Boston, MA", "Sacramento, CA"]
