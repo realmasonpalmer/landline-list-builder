@@ -1,5 +1,6 @@
 """GMaps Extractor API v2 (https://cloud.gmapsextractor.com/api/v2/search)."""
 import os, json, time, hashlib, requests
+from . import store
 
 CACHE_DIR = os.path.join("out", ".maps_cache")
 
@@ -13,10 +14,14 @@ DEFAULT_URL = "https://cloud.gmapsextractor.com/api/v2/search"
 
 def search(q, page=1):
     """One search call: up to 20 places. Cached on disk, so re-runs don't spend requests."""
+    key = {"q": q.lower().strip(), "page": page}
+    cached = store.get("maps", key)
+    if cached is not None:
+        return _parse(cached)
     cp = _cache_path(q, page)
     if os.path.exists(cp):
         with open(cp) as f:
-            return _parse(json.load(f))
+            return _parse(store.put("maps", key, json.load(f)))
     for attempt in range(3):
         r = requests.post(
             os.environ.get("MAPS_API_URL") or DEFAULT_URL,
@@ -27,11 +32,7 @@ def search(q, page=1):
         if r.status_code in (429, 500, 502, 503, 504):
             time.sleep(10 * (attempt + 1)); continue
         r.raise_for_status()
-        data = r.json()
-        os.makedirs(CACHE_DIR, exist_ok=True)
-        with open(cp, "w") as f:
-            json.dump(data, f)
-        return _parse(data)
+        return _parse(store.put("maps", key, r.json()))
     r.raise_for_status()
 
 

@@ -129,6 +129,13 @@ def update():
     return jsonify(ok=True, output="\n".join(out))
 
 
+@app.post("/api/open-folder")
+def open_folder():
+    os.makedirs(OUT, exist_ok=True)
+    subprocess.Popen(["open", OUT])
+    return jsonify(ok=True)
+
+
 @app.post("/api/quit")
 def quit_app():
     threading.Timer(0.5, lambda: os._exit(0)).start()

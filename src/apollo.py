@@ -1,4 +1,5 @@
 import os, time, requests
+from . import store
 
 URL = "https://api.apollo.io/api/v1/mixed_companies/search"
 
@@ -16,11 +17,15 @@ def search(preset, max_pages=5, per_page=100):
                 "page": page,
                 "per_page": per_page,
             }
-            r = requests.post(URL, json=body, headers=headers, timeout=30)
-            if r.status_code == 429:
-                time.sleep(30); continue
-            r.raise_for_status()
-            data = r.json()
+            data = store.get("apollo", body)
+            if data is None:
+                for attempt in range(5):
+                    r = requests.post(URL, json=body, headers=headers, timeout=30)
+                    if r.status_code != 429:
+                        break
+                    time.sleep(30)
+                r.raise_for_status()
+                data = store.put("apollo", body, r.json())
             orgs = data.get("organizations", []) + data.get("accounts", [])
             for o in orgs:
                 text = f"{o.get('name','')} {' '.join(o.get('keywords') or [])}".lower()

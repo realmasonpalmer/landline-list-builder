@@ -70,6 +70,11 @@ def main():
             if len(companies) % 100 == 0:
                 log(f"  {len(companies)} companies")
     log(f"  {len(companies)} companies in size range (after Salesforce exclusions)")
+    os.makedirs("out", exist_ok=True)
+    with open(f"out/{a.preset}_apollo.csv", "w", newline="") as cf:
+        cw = csv.DictWriter(cf, fieldnames=list(next(iter(companies.values()), {}).keys()) or ["name"])
+        cw.writeheader(); cw.writerows(companies.values())
+    log(f"  saved Apollo list -> out/{a.preset}_apollo.csv")
 
     os.makedirs("out", exist_ok=True)
     out_path = f"out/{a.preset}.csv"
@@ -124,10 +129,17 @@ def main():
             except Exception as e:
                 log(f"  ! {co['name']}: {e}"); continue
             key = phones.root_domain(co["domain"])
+            for r in rows:
+                k2 = r["place_id"] or (r["maps_name"], r["phone"])
+                if k2 not in seen_places:
+                    seen_places.add(k2)
+                    m = phones.root_domain(r["domain"] or phones.domain(r["website"])) == key
+                    aw.writerow({**r, "query": f"lookup: {co['name']}", "matched_apollo": "yes" if m else ""})
             hit = next((r for r in rows if phones.root_domain(r["domain"] or phones.domain(r["website"])) == key and r["phone"]), None)
             if hit:
                 matched[key] = {**hit, "found_by": "lookup"}
             if i % 25 == 0:
+                af.flush()
                 log(f"  {i}/{len(todo)} looked up, total matched {len(matched)}")
     else:
         log("Step 3/4 Gap fill skipped")

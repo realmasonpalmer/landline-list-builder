@@ -70,7 +70,9 @@ ul{padding-left:18px} a{color:var(--acc)}
 </form>
 <pre id="log">No run yet.</pre></section>
 
-<section><h2>Lists</h2><ul id="files"></ul></section>
+<section><h2>Lists</h2><ul id="files"></ul>
+<div class="mut">Every Apollo, Maps and Twilio response is saved as it arrives. Re-running a preset reuses it for free.</div>
+<button class="sec" onclick="post('/api/open-folder')">Open data folder</button></section>
 
 <section><h2>Settings</h2><div class="mut">Saved locally in .env. Leave a field blank to keep its current value.</div>
 <form id="settings">

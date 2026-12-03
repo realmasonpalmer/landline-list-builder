@@ -1,4 +1,5 @@
 import os, requests, phonenumbers
+from . import store
 from urllib.parse import urlparse
 
 
@@ -24,7 +25,12 @@ class TwilioError(Exception):
 def line_type(num):
     """Twilio Lookup v2 line type ('landline', 'mobile', 'nonFixedVoip', ...). Blank if not configured."""
     sid, tok = os.environ.get("TWILIO_ACCOUNT_SID"), os.environ.get("TWILIO_AUTH_TOKEN")
-    if not (sid and tok and num):
+    if not num:
+        return ""
+    cached = store.get("twilio", num)
+    if cached is not None:
+        return ((cached.get("line_type_intelligence") or {}).get("type")) or ""
+    if not (sid and tok):
         return ""
     import time
     for attempt in range(4):
@@ -35,7 +41,8 @@ def line_type(num):
         time.sleep(5 * (attempt + 1))
     if not r.ok:
         raise TwilioError(f"HTTP {r.status_code}: {r.text[:200]}")
-    return ((r.json().get("line_type_intelligence") or {}).get("type")) or ""
+    data = store.put("twilio", num, r.json())
+    return ((data.get("line_type_intelligence") or {}).get("type")) or ""
 
 
 def root_domain(d):
