@@ -35,8 +35,12 @@ def state():
     running = job["proc"] is not None and job["proc"].poll() is None
     ver = subprocess.run(["git", "log", "-1", "--format=%h %cd", "--date=short"], cwd=ROOT,
                          capture_output=True, text=True).stdout.strip()
+    try:
+        blocked = sorted(yaml.safe_load(open(os.path.join(ROOT, "presets.yaml"))).get("_blocked_states") or [])
+    except Exception:
+        blocked = []
     configured = bool(env.get("APOLLO_API_KEY") and env.get("MAPS_API_KEY"))
-    return jsonify(configured=configured, presets=presets, files=files, running=running, log=job["log"][-300:], version=ver,
+    return jsonify(blocked_states=blocked, configured=configured, presets=presets, files=files, running=running, log=job["log"][-300:], version=ver,
                    settings={k: ("set" if env.get(k) else "") for k in KEYS},
                    maps_url=env.get("MAPS_API_URL", ""))
 

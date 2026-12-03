@@ -10,7 +10,7 @@ Steps:
 import argparse, csv, os, sys
 import yaml
 from dotenv import load_dotenv
-from . import apollo, maps, phones, contacts
+from . import apollo, maps, phones, contacts, states
 
 FIELDS = ["name", "domain", "city", "state", "employees", "industry", "phone", "line_type",
           "contact_tier", "contact_first_name", "contact_last_name", "contact_title",
@@ -63,19 +63,42 @@ def main():
     if missing:
         sys.exit("Missing settings: " + ", ".join(missing) + " (open Settings in the app)")
 
-    preset = yaml.safe_load(open(a.presets_file))[a.preset]
+    ydata = yaml.safe_load(open(a.presets_file))
+    preset = dict(ydata[a.preset])
+    blocked = states.load_blocked(ydata)
     ex_doms, ex_nums = load_exclusions(a.exclude)
+
+    # Never search blocked states: drop their cities before anything is called.
+    if blocked:
+        log("Never searching: " + ", ".join(sorted(blocked)))
+        for key in ("locations", "maps_cities"):
+            before = preset.get(key) or []
+            keep = [x for x in before if states.state_of_location(x) not in blocked]
+            if len(keep) < len(before):
+                log(f"  skipped {key}: " + ", ".join(x for x in before if x not in keep))
+            preset[key] = keep
+        if not preset.get("locations"):
+            sys.exit("Every location in this preset is in a blocked state. Nothing to search.")
+
+    def in_blocked(*parts):
+        return any(states.abbr(p) in blocked or states.state_of_address(p) in blocked for p in parts if p)
 
     # 1. Apollo
     log("Step 1/4 Apollo company search")
     companies = {}
+    skipped = {"apollo": 0, "maps": 0}
     for co in apollo.search(preset, a.max_pages):
         d = phones.root_domain(co["domain"])
+        if in_blocked(co.get("state")):
+            skipped["apollo"] += 1
+            continue
         if d and d not in ex_doms and d not in companies:
             companies[d] = co
             if len(companies) % 100 == 0:
                 log(f"  {len(companies)} companies")
     log(f"  {len(companies)} companies in size range (after Salesforce exclusions)")
+    if skipped["apollo"]:
+        log(f"  dropped {skipped['apollo']} companies in blocked states")
     os.makedirs("out", exist_ok=True)
     with open(f"out/{a.preset}_apollo.csv", "w", newline="") as cf:
         cw = csv.DictWriter(cf, fieldnames=list(next(iter(companies.values()), {}).keys()) or ["name"])
@@ -117,6 +140,9 @@ def main():
         """Record a match, check its line type, write it if it qualifies. Raises Done at target."""
         if d in matched or not place["phone"]:
             return False
+        if in_blocked(companies[d].get("state"), place["address"]):
+            skipped["maps"] += 1
+            return False
         matched[d] = {**place, "found_by": found_by}
         num = phones.e164(place["phone"])
         mw.writerow({**companies[d], **matched[d], "phone": num or place["phone"]}); mf.flush()
@@ -153,6 +179,9 @@ def main():
                 n = hits = 0
                 try:
                     for place in maps.search_all(f"{q} in {city}", a.maps_pages):
+                        if in_blocked(place["address"]):
+                            skipped["maps"] += 1
+                            continue
                         n += 1
                         d = phones.root_domain(place["domain"] or phones.domain(place["website"]))
                         is_match = d in companies
@@ -182,6 +211,7 @@ def main():
                 except Exception as e:
                     log(f"  ! {co['name']}: {e}"); continue
                 key = phones.root_domain(co["domain"])
+                rows = [r for r in rows if not in_blocked(r["address"])]
                 for r in rows:
                     k2 = r["place_id"] or (r["maps_name"], r["phone"])
                     if k2 not in seen_places:
@@ -201,6 +231,15 @@ def main():
 
     f.close(); af.close(); mf.close()
     log(f"Line types: {st['counts']}")
+    if skipped["maps"]:
+        log(f"Left out {skipped['maps']} Maps places in blocked states (not saved anywhere)")
+
+    # Phones are final here: the Maps numbers that passed the Twilio check. Keep a copy,
+    # and never let any later step change them.
+    validated = {r["domain"]: (r["phone"], r["line_type"]) for r in good}
+    with open(f"out/{a.preset}_validated.csv", "w", newline="") as vf:
+        vw = csv.DictWriter(vf, fieldnames=FIELDS, extrasaction="ignore"); vw.writeheader(); vw.writerows(good)
+    log(f"Validated numbers saved -> out/{a.preset}_validated.csv (never modified by Step 5)")
 
     # 5. Contact person per lead
     if a.contacts and good:
@@ -223,8 +262,11 @@ def main():
             contacts.enrich_emails(people, doms, log)
             bad = sum(1 for r in good if r.get("email_check", "").startswith("CHECK"))
             log(f"  {sum(1 for r in good if r.get('contact_email'))} emails, {bad} flagged CHECK (domain differs from firm)")
+        for r in good:  # Apollo must never change a validated number
+            r["phone"], r["line_type"] = validated[r["domain"]]
         with open(out_path, "w", newline="") as f2:
             w2 = csv.DictWriter(f2, fieldnames=FIELDS, extrasaction="ignore"); w2.writeheader(); w2.writerows(good)
+        log("  Phone numbers are the Twilio-checked Maps numbers. Apollo is never used for phones.")
     log(f"Matches ({len(matched)}) -> out/{a.preset}_matched.csv")
     log(f"All Maps places ({len(seen_places)}) -> {all_path}")
     log(f"Done: {st['kept']} good leads -> {out_path}")

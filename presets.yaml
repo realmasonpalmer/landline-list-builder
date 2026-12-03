@@ -1,3 +1,11 @@
+# STATES WE NEVER SEARCH. Nothing in these states is looked up on Maps, kept from Apollo,
+# written to any file, or called. Edit this list (2-letter codes) to change it.
+#   FL, IN, MI, WA : the states already being removed from lists by hand.
+#   OK, MD         : named in a legal summary as having the broadest state telemarketing rules.
+# Not blocked yet but worth a lawyer's look before you add them: CT, AZ, TX, VA, UT.
+# This is a research starting point, not legal advice. Confirm with counsel.
+_blocked_states: [FL, IN, MI, WA, OK, MD]
+
 # Apollo: locations / employee_ranges / keywords decide WHO qualifies (11-200 staff).
 # Maps: maps_queries x maps_cities are bulk searches; results are kept only if their
 # website domain is in the Apollo list. Each search returns up to 200 places.

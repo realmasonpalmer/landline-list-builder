@@ -72,6 +72,7 @@ ul{padding-left:18px} a{color:var(--acc)}
 <label><input type="checkbox" name="dry_run" value="1"> Dry run (Apollo only, no Maps calls)</label>
 <button>Start</button> <button type="button" class="sec" onclick="post('/api/stop')">Stop</button>
 </form>
+<div class="mut" id="blocked" style="margin-top:12px"></div>
 <pre id="log">No run yet.</pre></section>
 
 <section><h2>Lists</h2><ul id="files"></ul>
@@ -97,6 +98,7 @@ const post=(u,b)=>fetch(u,{method:'POST',...b}).then(r=>r.json());
 let loaded=false;
 async function refresh(){
   const s=await (await fetch('/api/state')).json();
+  $('blocked').textContent=s.blocked_states.length?'Never searched or called: '+s.blocked_states.join(', ')+' (edit _blocked_states in presets.yaml)':'';
   $('ver').textContent='version '+s.version;
   if(!loaded){$('preset').innerHTML=s.presets.map(p=>`<option>${p}</option>`).join('');$('maps_url').value=s.maps_url;loaded=true}
   for(const k in s.settings){const e=$('s_'+k); if(e) e.textContent=s.settings[k]?'✓ saved':''}
