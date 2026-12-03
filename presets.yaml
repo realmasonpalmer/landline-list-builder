@@ -16,15 +16,34 @@ portland_law:
   maps_queries: ["law firm", "personal injury attorney", "family law attorney", "estate planning attorney"]
   maps_cities: ["Portland, OR", "Tigard, OR", "Beaverton, OR", "Lake Oswego, OR"]
 
-# National intake-heavy law. Add cities as needed; each query x city = up to 10 Maps calls.
+# Shared city lists for the national presets (Apollo needs full state names, Maps uses abbreviations).
+_us_cities_apollo: &us_cities_apollo ["New York, New York", "Los Angeles, California", "Chicago, Illinois", "Houston, Texas", "Phoenix, Arizona", "Philadelphia, Pennsylvania", "San Antonio, Texas", "San Diego, California", "Dallas, Texas", "Atlanta, Georgia", "Miami, Florida", "Denver, Colorado", "Seattle, Washington", "Portland, Oregon", "Las Vegas, Nevada", "Charlotte, North Carolina", "Nashville, Tennessee", "Tampa, Florida", "Orlando, Florida", "Columbus, Ohio", "Indianapolis, Indiana", "Detroit, Michigan", "Boston, Massachusetts", "Sacramento, California"]
+_us_cities_maps: &us_cities_maps ["New York, NY", "Los Angeles, CA", "Chicago, IL", "Houston, TX", "Phoenix, AZ", "Philadelphia, PA", "San Antonio, TX", "San Diego, CA", "Dallas, TX", "Atlanta, GA", "Miami, FL", "Denver, CO", "Seattle, WA", "Portland, OR", "Las Vegas, NV", "Charlotte, NC", "Nashville, TN", "Tampa, FL", "Orlando, FL", "Columbus, OH", "Indianapolis, IN", "Detroit, MI", "Boston, MA", "Sacramento, CA"]
+_sizes: &sizes ["11,20", "21,50", "51,100", "101,200"]
+
+# National intake-heavy law. Each query x city = up to 10 Maps requests (Maps pages setting).
 law_national_intake:
-  # Apollo searches the same cities Maps searches, so the two lists overlap.
-  locations: ["New York, New York", "Los Angeles, California", "Chicago, Illinois", "Houston, Texas", "Phoenix, Arizona", "Philadelphia, Pennsylvania", "San Antonio, Texas", "San Diego, California", "Dallas, Texas", "Atlanta, Georgia", "Miami, Florida", "Denver, Colorado", "Seattle, Washington", "Portland, Oregon", "Las Vegas, Nevada", "Charlotte, North Carolina", "Nashville, Tennessee", "Tampa, Florida", "Orlando, Florida", "Columbus, Ohio", "Indianapolis, Indiana", "Detroit, Michigan", "Boston, Massachusetts", "Sacramento, California"]
-  employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
+  locations: *us_cities_apollo
+  employee_ranges: *sizes
   keywords: ["personal injury law", "immigration law", "family law", "criminal defense", "bankruptcy law"]
   exclude_keywords: ["business law", "corporate law", "software", "association"]
   maps_queries: ["personal injury lawyer", "immigration lawyer", "family law attorney", "criminal defense attorney", "bankruptcy attorney"]
-  maps_cities: ["New York, NY", "Los Angeles, CA", "Chicago, IL", "Houston, TX", "Phoenix, AZ", "Philadelphia, PA",
-                "San Antonio, TX", "San Diego, CA", "Dallas, TX", "Atlanta, GA", "Miami, FL", "Denver, CO",
-                "Seattle, WA", "Portland, OR", "Las Vegas, NV", "Charlotte, NC", "Nashville, TN", "Tampa, FL",
-                "Orlando, FL", "Columbus, OH", "Indianapolis, IN", "Detroit, MI", "Boston, MA", "Sacramento, CA"]
+  maps_cities: *us_cities_maps
+
+# Construction and trades (matches past wins like Bridgewell Resources and Three Rivers Heating).
+construction_national:
+  locations: *us_cities_apollo
+  employee_ranges: *sizes
+  keywords: ["general contractor", "commercial construction", "construction", "hvac", "mechanical contractor", "electrical contractor", "plumbing", "roofing"]
+  exclude_keywords: ["software", "staffing", "recruiting", "association", "supply", "rental", "architect"]
+  maps_queries: ["general contractor", "commercial contractor", "HVAC contractor", "electrical contractor", "plumbing contractor", "roofing contractor"]
+  maps_cities: *us_cities_maps
+
+# Wealth management and financial advisory (matches past wins like Stratvian).
+finance_national:
+  locations: *us_cities_apollo
+  employee_ranges: *sizes
+  keywords: ["wealth management", "financial planning", "investment advisory", "financial advisor", "registered investment advisor", "accounting"]
+  exclude_keywords: ["bank", "credit union", "insurance agency", "mortgage", "software", "fintech", "edward jones", "ameriprise", "northwestern mutual", "state farm"]
+  maps_queries: ["wealth management firm", "financial advisor", "financial planner", "investment advisor", "CPA firm"]
+  maps_cities: *us_cities_maps

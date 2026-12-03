@@ -29,7 +29,7 @@ def index():
 @app.get("/api/state")
 def state():
     env = read_env()
-    presets = list(yaml.safe_load(open(os.path.join(ROOT, "presets.yaml"))).keys())
+    presets = [k for k in yaml.safe_load(open(os.path.join(ROOT, "presets.yaml"))) if not k.startswith("_")]
     files = sorted(os.listdir(OUT)) if os.path.isdir(OUT) else []
     files = [f for f in files if f.endswith(".csv")]
     running = job["proc"] is not None and job["proc"].poll() is None
