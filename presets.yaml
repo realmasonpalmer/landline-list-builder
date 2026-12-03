@@ -18,7 +18,8 @@ portland_law:
 
 # National intake-heavy law. Add cities as needed; each query x city = up to 10 Maps calls.
 law_national_intake:
-  locations: ["United States"]
+  # Apollo searches the same cities Maps searches, so the two lists overlap.
+  locations: ["New York, New York", "Los Angeles, California", "Chicago, Illinois", "Houston, Texas", "Phoenix, Arizona", "Philadelphia, Pennsylvania", "San Antonio, Texas", "San Diego, California", "Dallas, Texas", "Atlanta, Georgia", "Miami, Florida", "Denver, Colorado", "Seattle, Washington", "Portland, Oregon", "Las Vegas, Nevada", "Charlotte, North Carolina", "Nashville, Tennessee", "Tampa, Florida", "Orlando, Florida", "Columbus, Ohio", "Indianapolis, Indiana", "Detroit, Michigan", "Boston, Massachusetts", "Sacramento, California"]
   employee_ranges: ["11,20", "21,50", "51,100", "101,200"]
   keywords: ["personal injury law", "immigration law", "family law", "criminal defense", "bankruptcy law"]
   exclude_keywords: ["business law", "corporate law", "software", "association"]

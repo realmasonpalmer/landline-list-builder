@@ -27,3 +27,11 @@ def line_type(num):
     if not r.ok:
         return ""
     return ((r.json().get("line_type_intelligence") or {}).get("type")) or ""
+
+
+def root_domain(d):
+    """Loose match key: drop subdomains (law.firm.com -> firm.com; keeps co.uk-style 3 labels)."""
+    parts = (d or "").lower().removeprefix("www.").split(".")
+    if len(parts) > 2 and len(parts[-2]) <= 3 and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:]) if len(parts) >= 2 else ""

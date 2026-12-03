@@ -29,7 +29,7 @@ def load_exclusions(path):
             for k, v in row.items():
                 kl = (k or "").lower()
                 if "website" in kl or "domain" in kl:
-                    doms.add(phones.domain(v or ""))
+                    doms.add(phones.root_domain(phones.domain(v or "")))
                 elif "phone" in kl:
                     nums.add(phones.e164(v or ""))
     doms.discard(""); nums.discard("")
@@ -63,7 +63,7 @@ def main():
     log("Step 1/4 Apollo company search")
     companies = {}
     for co in apollo.search(preset, a.max_pages):
-        d = co["domain"]
+        d = phones.root_domain(co["domain"])
         if d and d not in ex_doms and d not in companies:
             companies[d] = co
             if len(companies) % 100 == 0:
@@ -81,6 +81,14 @@ def main():
             w.writerow(co)
         f.close(); log(f"Dry run: wrote {len(companies)} companies -> {out_path}"); return
 
+    # Every Maps place is saved here so paid results are never lost.
+    all_path = f"out/{a.preset}_all_maps.csv"
+    af = open(all_path, "w", newline="")
+    aw = csv.DictWriter(af, fieldnames=["maps_name", "phone", "domain", "address", "category", "query", "matched_apollo"],
+                        extrasaction="ignore")
+    aw.writeheader()
+    seen_places = set()
+
     # 2-3. Maps bulk + domain join
     log("Step 2/4 Maps bulk search + domain match")
     matched = {}
@@ -92,11 +100,17 @@ def main():
             try:
                 for place in maps.search_all(f"{q} in {city}", a.maps_pages):
                     n += 1
-                    d = place["domain"] or phones.domain(place["website"])
-                    if d in companies and d not in matched and place["phone"]:
+                    d = phones.root_domain(place["domain"] or phones.domain(place["website"]))
+                    is_match = d in companies
+                    key = place["place_id"] or (place["maps_name"], place["phone"])
+                    if key not in seen_places:
+                        seen_places.add(key)
+                        aw.writerow({**place, "query": f"{q} in {city}", "matched_apollo": "yes" if is_match else ""})
+                    if is_match and d not in matched and place["phone"]:
                         matched[d] = {**place, "found_by": "bulk"}; hits += 1
             except Exception as e:
                 log(f"  ! maps error '{q} in {city}': {e}")
+            af.flush()
             log(f"  {q} in {city}: {n} places, {hits} matched (total {len(matched)})")
 
     # 4. Gap fill
@@ -108,9 +122,10 @@ def main():
                 rows = maps.search(" ".join(x for x in (co["name"], co["city"], co["state"]) if x))
             except Exception as e:
                 log(f"  ! {co['name']}: {e}"); continue
-            hit = next((r for r in rows if (r["domain"] or phones.domain(r["website"])) == co["domain"] and r["phone"]), None)
+            key = phones.root_domain(co["domain"])
+            hit = next((r for r in rows if phones.root_domain(r["domain"] or phones.domain(r["website"])) == key and r["phone"]), None)
             if hit:
-                matched[co["domain"]] = {**hit, "found_by": "lookup"}
+                matched[key] = {**hit, "found_by": "lookup"}
             if i % 25 == 0:
                 log(f"  {i}/{len(todo)} looked up, total matched {len(matched)}")
     else:
@@ -132,8 +147,9 @@ def main():
         kept += 1
         if kept % 50 == 0:
             f.flush(); log(f"  {kept} rows written")
-    f.close()
+    f.close(); af.close()
     log(f"Line types: {counts}")
+    log(f"All Maps places ({len(seen_places)}) -> {all_path}")
     log(f"Done: {kept} rows -> {out_path}")
 
 
