@@ -1,25 +1,32 @@
+"""GMaps Extractor API v2 (https://cloud.gmapsextractor.com/api/v2/search)."""
 import os, requests
+
+DEFAULT_URL = "https://cloud.gmapsextractor.com/api/v2/search"
 
 
 def lookup(name, city, state):
-    """Query the Maps extractor; return the best result as {phone, website, maps_name, address}."""
-    q = f"{name} {city} {state}".strip()
-    headers = {"Authorization": f"Bearer {os.environ.get('MAPS_API_KEY','')}"}
-    r = requests.get(os.environ["MAPS_API_URL"], params={"query": q, "limit": 3}, headers=headers, timeout=60)
+    """Search Maps for one company. Returns a list of {maps_name, phone, website, domain, address, category}."""
+    q = " ".join(x for x in (name, city, state) if x)
+    r = requests.post(
+        os.environ.get("MAPS_API_URL") or DEFAULT_URL,
+        json={"q": q, "page": 1, "hl": "en", "gl": "us", "extra": False},
+        headers={"Authorization": f"Bearer {os.environ['MAPS_API_KEY']}"},
+        timeout=90,
+    )
     r.raise_for_status()
     return _parse(r.json())
 
 
 def _parse(data):
-    # Adjust field names here to match your extractor's response.
-    items = data if isinstance(data, list) else data.get("results") or data.get("data") or []
     out = []
-    for it in items:
+    for it in data.get("data") or []:
+        cats = it.get("Categories") or []
         out.append({
-            "maps_name": it.get("title") or it.get("name") or "",
-            "phone": it.get("phone") or it.get("phoneNumber") or it.get("phone_number") or "",
-            "website": it.get("website") or it.get("site") or "",
-            "address": it.get("address") or it.get("full_address") or "",
-            "category": it.get("category") or it.get("categoryName") or "",
+            "maps_name": it.get("Name", ""),
+            "phone": it.get("Phone", ""),
+            "website": it.get("Website", ""),
+            "domain": (it.get("Domain") or "").lower().removeprefix("www."),
+            "address": it.get("Fulladdress", ""),
+            "category": ", ".join(cats) if isinstance(cats, list) else cats,
         })
     return out

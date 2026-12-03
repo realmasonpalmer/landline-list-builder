@@ -35,7 +35,7 @@ def main():
     ap.add_argument("--landline-only", action="store_true", help="Drop rows whose line type isn't landline")
     a = ap.parse_args()
 
-    need = ["APOLLO_API_KEY"] + ([] if a.dry_run else ["MAPS_API_URL"])
+    need = ["APOLLO_API_KEY"] + ([] if a.dry_run else ["MAPS_API_KEY"])
     missing = [k for k in need if not os.environ.get(k)]
     if missing:
         sys.exit("Missing settings: " + ", ".join(missing) + " (add them under Settings)")
@@ -62,7 +62,7 @@ def main():
                 results = maps.lookup(co["name"], co["city"], co["state"])
             except Exception as e:
                 print(f"maps error for {co['name']}: {e}", file=sys.stderr); continue
-            hit = next((r for r in results if phones.domain(r["website"]) == co["domain"]), None)
+            hit = next((r for r in results if (r["domain"] or phones.domain(r["website"])) == co["domain"]), None)
             if not hit:
                 continue  # no Maps listing matching Apollo's domain
             num = phones.e164(hit["phone"])
